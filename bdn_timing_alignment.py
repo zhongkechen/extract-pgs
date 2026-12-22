@@ -245,9 +245,9 @@ def align_batch(raw_xml, chunk_timing, remaining_full_baseline, *, output_dir, e
                             zero_event_filter_active=zero_event_filter_active)
     raw_xml, output_dir, evidence_dir = map(lambda p: Path(p).resolve(), (raw_xml, output_dir, evidence_dir))
 
-    require(TMP_ROOT != Path('/tmp') and not TMP_ROOT.is_relative_to('/tmp'), 'TMPDIR must not be /tmp')
+    from pgs_config import WORK_SUBDIR, is_allowed_work_path
     for path in (output_dir, evidence_dir):
-        require(path.is_relative_to(TMP_ROOT), 'Alignment outputs must remain under TMPDIR')
+        require(is_allowed_work_path(path), f'Alignment outputs must remain under TMPDIR or a movie {WORK_SUBDIR} subdir')
         require(not path.exists(), 'Use fresh output/evidence directories for each attempt')
     require(not output_dir.is_relative_to(raw_xml.parent) and not raw_xml.parent.is_relative_to(output_dir),
             'Filtered output must be separate from original images')

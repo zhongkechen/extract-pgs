@@ -25,7 +25,7 @@ import time
 import types
 import uuid
 
-from pgs_config import CODE_DIR, MANIFEST, MODEL_ROOT, SECONV, TESSDATA_ENG, TMP_ROOT, WORK
+from pgs_config import CODE_DIR, MANIFEST, MODEL_ROOT, SECONV, TESSDATA_ENG, TMP_ROOT, WORK, WORK_SUBDIR
 from progress import atomic_write_json, batch_lock, parse_movies, update_movie
 from validation import (compare_tracks, merge_adjacent, parse_srt, publishable_entries, read_bdn,
                         validate_ocr_srt, write_srt)
@@ -78,10 +78,19 @@ def snapshot(path):
     return {'size': s.st_size, 'mtime_ns': s.st_mtime_ns}
 
 
-def check_space():
-    free = shutil.disk_usage(WORK).free
+_ACTIVE_WORK_DIR = None
+
+
+def check_space(path=None):
+    target = Path(path) if path is not None else (_ACTIVE_WORK_DIR or WORK)
+    while not target.exists() and target != target.parent:
+        target = target.parent
+    free = shutil.disk_usage(target).free
     if free < 2 * 1024 ** 3:
-        raise BatchStop(f'TMPDIR 剩余空间不足 2 GiB（{free / 1024**3:.2f} GiB），保留状态后停止')
+        raise BatchStop(f'临时工作目录 {target} 剩余空间不足 2 GiB（{free / 1024**3:.2f} GiB），保留状态后停止')
+    work_free = shutil.disk_usage(WORK).free
+    if work_free < 512 * 1024 ** 2:
+        raise BatchStop(f'批次日志目录 {WORK} 剩余空间不足 512 MiB（{work_free / 1024**2:.1f} MiB），保留状态后停止')
 
 
 def save(state):
@@ -101,6 +110,9 @@ def env_for(track=None):
                XDG_DATA_HOME=str(runtime / 'data'), HF_HOME=str(runtime / 'huggingface'),
                DOTNET_BUNDLE_EXTRACT_BASE_DIR=str(runtime / 'dotnet'))
     env['TMPDIR'] = str(TMP_ROOT)
+    env['PGS_MOVIE_WORK_SUBDIR'] = WORK_SUBDIR
+    if _ACTIVE_MEDIA_ROOT is not None:
+        env['PGS_MEDIA_ROOT'] = str(_ACTIVE_MEDIA_ROOT)
     if track:
         env['PGS_TRACK_WORK'] = track['evidence_dir']
         for key in ('PGS_REC_MODEL_NAME', 'PGS_REC_MODEL_DIR', 'PGS_REC_DICT_SHA256'):
@@ -241,13 +253,28 @@ def output_path(track):
     return candidate
 
 
-def work_for(movie):
-    return WORK / ('movie-' + hashlib.sha256(movie['key'].encode()).hexdigest()[:16])
+_ACTIVE_MEDIA_ROOT = None
 
 
-def state_for(movie, resume):
-    directory = work_for(movie)
+def work_for(movie, media_root=None):
+    legacy = WORK / ('movie-' + hashlib.sha256(movie['key'].encode()).hexdigest()[:16])
+    root = Path(media_root).expanduser().resolve() if media_root is not None else _ACTIVE_MEDIA_ROOT
+    if root is None:
+        return legacy
+    movie_work = root / movie['key'] / WORK_SUBDIR
+    if (movie_work / 'state.json').exists():
+        return movie_work
+    if (legacy / 'state.json').exists():
+        return legacy
+    return movie_work
+
+
+def state_for(movie, resume, media_root=None):
+    directory = work_for(movie, media_root)
     directory.mkdir(parents=True, exist_ok=True)
+    root = Path(media_root).expanduser().resolve() if media_root is not None else _ACTIVE_MEDIA_ROOT
+    if root is not None and directory.resolve().is_relative_to(root):
+        (directory / '.ignore').touch(exist_ok=True)
     path = directory / 'state.json'
     if path.exists():
         if not resume:
@@ -1004,7 +1031,26 @@ def cleanup_completed(state):
 
 
 def process_movie(movie, args, media_root):
-    state = state_for(movie, args.resume)
+    global _ACTIVE_WORK_DIR, _ACTIVE_MEDIA_ROOT
+    previous_work_dir = _ACTIVE_WORK_DIR
+    previous_media_root = _ACTIVE_MEDIA_ROOT
+    _ACTIVE_MEDIA_ROOT = Path(media_root).expanduser().resolve()
+    previous_env_media_root = os.environ.get('PGS_MEDIA_ROOT')
+    os.environ['PGS_MEDIA_ROOT'] = str(_ACTIVE_MEDIA_ROOT)
+    state = state_for(movie, args.resume, _ACTIVE_MEDIA_ROOT)
+    _ACTIVE_WORK_DIR = Path(state['work_dir'])
+    try:
+        return _process_movie_inner(movie, state, args, _ACTIVE_MEDIA_ROOT)
+    finally:
+        _ACTIVE_WORK_DIR = previous_work_dir
+        _ACTIVE_MEDIA_ROOT = previous_media_root
+        if previous_env_media_root is None:
+            os.environ.pop('PGS_MEDIA_ROOT', None)
+        else:
+            os.environ['PGS_MEDIA_ROOT'] = previous_env_media_root
+
+
+def _process_movie_inner(movie, state, args, media_root):
     state['errors'] = []
     save(state)
     log(f'开始 {movie["key"]}')
@@ -1125,7 +1171,7 @@ def main(argv=None):
         results = []
         for movie in selected:
             try:
-                check_space()
+                check_space(work_for(movie, media_root))
                 state = process_movie(movie, args, media_root)
                 results.append({'key': movie['key'], 'status': state['status']})
             except (BatchStop, KeyboardInterrupt) as exc:
@@ -1133,7 +1179,7 @@ def main(argv=None):
                 log(f'批次停止：{exc}')
                 raise
             except Exception as exc:
-                completed = record_failure(movie['key'], '待处理异常', f'{str(exc)[:1000]}；工作目录：{work_for(movie)}')
+                completed = record_failure(movie['key'], '待处理异常', f'{str(exc)[:1000]}；工作目录：{work_for(movie, media_root)}')
                 log(f'{"已完成电影的后续维护异常" if completed else "电影尚未完成"}：{movie["key"]}：{exc}')
                 results.append({'key': movie['key'], 'status': 'completed' if completed else 'error', 'error': str(exc)})
             atomic_write_json(WORK / 'queue-status.json', {'updated_at': now(), 'pid': os.getpid(),

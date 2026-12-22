@@ -24,11 +24,11 @@ def main():
     parser.add_argument('--save_path', required=True)
     args = parser.parse_args()
     from PIL import Image, ImageOps
-    root = Path(os.environ['TMPDIR']).resolve()
+    from pgs_config import WORK_SUBDIR, is_allowed_work_path
     track = Path(os.environ['PGS_TRACK_WORK']).resolve()
     output = Path(args.save_path).resolve()
-    if not track.is_relative_to(root) or not output.is_relative_to(root):
-        raise ValueError('OCR evidence and results must stay inside TMPDIR')
+    if not is_allowed_work_path(track) or not is_allowed_work_path(output):
+        raise ValueError(f'OCR evidence and results must stay inside TMPDIR or a movie {WORK_SUBDIR} subdir')
     source = Path(args.input)
     images = sorted(source.glob('*.png')) if source.is_dir() else [source]
     if not images or len({p.stem for p in images}) != len(images):

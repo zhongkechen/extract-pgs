@@ -64,7 +64,7 @@ ffprobe -v error -select_streams s \
 python convert_queue.py --only demo/Sample --prepare-only --offline
 ```
 
-候选文件位于 `$PGS_WORK_DIR/movie-*/` 下，名为 `track-*-final.srt`。同一部影片的 `state.json` 记录源轨、候选文件、校验值和预计发布路径。离线模式需要轨道标题、语言标签或 SUP 文件名能提供明确的语言线索，无法判断时会留待处理。
+候选文件和中间证据默认位于对应影片目录下的 `.pgs-tmp/` 隐藏子目录（自动写入 `.ignore` 文件以避开媒体服务器扫描），其中候选文件名为 `track-*-final.srt`。同一目录的 `state.json` 记录源轨、候选文件、校验值和预计发布路径。如 `$PGS_WORK_DIR/movie-*/state.json` 已有历史状态，续跑时会自动沿用旧目录。离线模式需要轨道标题、语言标签或 SUP 文件名能提供明确的语言线索，无法判断时会留待处理。
 
 默认校对流程用已登录的 `codex` CLI 调用 OpenAI，发送待核对的字幕图像与对应 OCR 文本。未标注语言的轨道也可能发送少量字幕图像以选择 OCR 模型。使用内置校对时需装有 Noto Sans CJK，可通过 `PGS_REVIEW_FONT` 指定字体路径。可用 `PGS_REVIEW_MODEL` 指定账号可用的模型，默认 `gpt-6.2-sol`。
 
@@ -83,7 +83,8 @@ python convert_queue.py --resume --cleanup
 ## 可选配置
 
 - `PGS_MANIFEST` 指定清单路径，默认是 `$PGS_WORK_DIR/queue.md`。
-- `PGS_WORK_DIR` 指定状态和证据目录，默认为 `$TMPDIR/queue`。工作目录须位于 `TMPDIR` 下，两者都应避开 `/tmp`。
+- `PGS_WORK_DIR` 指定队列日志、锁和状态文件目录，默认为 `$TMPDIR/queue`。工作目录须位于 `TMPDIR` 下，两者都应避开 `/tmp`。单片临时文件默认存放在 `<影片目录>/.pgs-tmp/`（可用 `PGS_MOVIE_WORK_SUBDIR` 自定义单个目录名）。
+- `PGS_MOVIE_WORK_SUBDIR` 指定每部影片下存放临时文件的子目录名，默认为 `.pgs-tmp`。
 - `PGS_MODEL_ROOT` 指定本地 ONNX 模型目录，默认是 `~/.local/share/extract-pgs/models`。
 - 默认识别器使用 PP-OCRv6。其他语言可在 `$PGS_WORK_DIR/extra-models.json` 显式配置。下面是俄语 PP-OCRv5 的示例，把路径换成实际模型目录。
 

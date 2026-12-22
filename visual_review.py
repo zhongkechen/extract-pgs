@@ -312,9 +312,10 @@ def identify_language(images, output_dir, metadata=None):
     language or simplified/traditional version. This function never renames it.
     """
     from PIL import Image, ImageDraw, ImageFont
+    from pgs_config import WORK_SUBDIR, is_allowed_work_path
     output_dir = Path(output_dir).resolve()
-    if not output_dir.is_relative_to(validation.TMP_ROOT):
-        raise ReviewError('语言识别日志和原图必须保存在 TMPDIR')
+    if not is_allowed_work_path(output_dir):
+        raise ReviewError(f'语言识别日志和原图必须保存在 TMPDIR 或影片的 {WORK_SUBDIR} 子目录')
     output_dir.mkdir(parents=True, exist_ok=True)
     result = {'recognized': False, 'language': '', 'note': '尚未确认可见文字脚本。'}
     _json(output_dir / 'language-identification.json', result)
@@ -650,8 +651,9 @@ def review_movie(state_path):
     state_path = Path(state_path).resolve(strict=True)
     state = json.loads(state_path.read_text(encoding='utf-8'))
     work = Path(state.get('work_dir', state_path.parent)).resolve(strict=True)
-    if not state_path.is_relative_to(work) or not work.is_relative_to(validation.TMP_ROOT):
-        raise ReviewError('电影核验状态与全部输出必须位于当前 TMPDIR')
+    from pgs_config import WORK_SUBDIR, is_allowed_work_path
+    if not state_path.is_relative_to(work) or not is_allowed_work_path(work):
+        raise ReviewError(f'电影核验状态与全部输出必须位于当前 TMPDIR 或影片的 {WORK_SUBDIR} 子目录')
     with (work / 'visual-review.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:

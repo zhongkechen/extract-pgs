@@ -366,9 +366,10 @@ def compare_tracks(left, right):
 
 
 def _output_path(path):
+    from pgs_config import WORK_SUBDIR, is_allowed_work_path
     path = Path(path).resolve()
-    if not path.is_relative_to(TMP_ROOT):
-        raise ValueError(f'校验模块的所有输出必须位于 TMPDIR：{path}')
+    if not is_allowed_work_path(path):
+        raise ValueError(f'校验模块的所有输出必须位于 TMPDIR 或影片的 {WORK_SUBDIR} 子目录：{path}')
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
