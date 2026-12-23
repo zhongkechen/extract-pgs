@@ -11,7 +11,7 @@ import re
 import tempfile
 
 
-from pgs_config import MANIFEST, TMP_ROOT, WORK
+from pgs_config import MANIFEST, TMP_ROOT, WORK, WORK_SUBDIR, is_allowed_work_path
 
 LOCK = WORK / "queue.lock"
 ENTRY = re.compile(r'^- \[(?P<done>[ xX])\] \*\*(?P<title>.*?)\*\* \| 状态：(?P<status>.*?) \| 完成日期：(?P<date>.*?) \| 备注：(?P<note>.*)$', re.M)
@@ -215,10 +215,10 @@ def batch_lock(path=LOCK):
 
 
 def atomic_write_json(path, data):
-    """Atomically replace task state, only under TMPDIR; never writes a media sidecar."""
+    """Atomically replace task state, only under TMPDIR or a movie's work subdir."""
     path = Path(path)
-    if not path.resolve().is_relative_to(TMP_ROOT):
-        raise ValueError('任务状态文件必须位于 TMPDIR')
+    if not is_allowed_work_path(path):
+        raise ValueError(f'任务状态文件必须位于 TMPDIR 或影片的 {WORK_SUBDIR} 子目录：{path}')
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:

@@ -296,11 +296,10 @@ def export_bdn(sup, output_dir, expected_xml, run_command, baseline, *,
     Retained .bounded-bdn-* directories contain inputs, logs and audit.json.
     """
     sup, output_dir, expected_xml, baseline = map(Path, (sup, output_dir, expected_xml, baseline))
-    _require(TMP_ROOT != Path('/tmp') and not TMP_ROOT.is_relative_to('/tmp'),
-             'TMPDIR must not be /tmp')
+    from pgs_config import WORK_SUBDIR, is_allowed_work_path
     for path in (output_dir, expected_xml):
-        _require(path.resolve().is_relative_to(TMP_ROOT),
-                 f'BDN intermediates must remain under TMPDIR: {path}')
+        _require(is_allowed_work_path(path),
+                 f'BDN intermediates must remain under TMPDIR or a movie {WORK_SUBDIR} subdir: {path}')
     _require(expected_xml.parent.parent.resolve() == output_dir.resolve(),
              'Expected BDN path must be output_dir / track-name / index.xml')
     if expected_xml.exists():
